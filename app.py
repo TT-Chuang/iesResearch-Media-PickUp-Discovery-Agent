@@ -142,7 +142,7 @@ def estimate_step2_cost(total_selected_queries: int, num_active_prs: int, model_
     est_candidates = total_serp_calls * 6
     est_batches = max(num_active_prs, (est_candidates + CLASSIFY_BATCH_SIZE - 1) // CLASSIFY_BATCH_SIZE)
     est_in = est_batches * 500 + est_candidates * 140
-    est_out = est_batches * 600 + est_candidates * 45
+    est_out = est_batches * 600 + est_candidates * 50
     rates = MODEL_PRICING.get(model_id, {"input": 2.0, "output": 10.0})
     usd = (est_in / 1_000_000) * rates["input"] + (est_out / 1_000_000) * rates["output"]
     return total_serp_calls, est_in, est_out, usd
@@ -251,8 +251,11 @@ def classify_batch(client, model_id: str, title: str, fingerprint: dict, batch: 
 Original Title: {title}
 Research Fingerprint: {json.dumps(fingerprint, ensure_ascii=False)}
 
-Classify each item:
-- is_relevant: true if it genuinely covers/cites this exact study or story, false otherwise
+Exclusion rule (VERY IMPORTANT):
+- Set `is_relevant` to `false` if the result is from an academic repository, institutional archive, preprint server, citation index, publisher paper page, or database entry that ONLY matches metadata (e.g., only matching the DOI, paper title, and/or author name without actual news, blog, or editorial coverage).
+
+For relevant items (`is_relevant: true`), classify:
+- language: e.g., English, German, Turkish, Chinese, etc.
 - pickup_type:
   - "Institutional" (the research institution's own website/newsroom)
   - "Type 1" (news aggregator, bulletin, brief listing)
@@ -263,7 +266,7 @@ Classify each item:
 Items:
 {json.dumps(compact, ensure_ascii=False)}
 
-Return ONLY a JSON array of objects with keys: id, is_relevant, pickup_type, evidence."""
+Return ONLY a JSON array of objects with keys: id, is_relevant, language, pickup_type, evidence."""
 
     msg = client.messages.create(
         model=model_id,
@@ -283,6 +286,7 @@ Return ONLY a JSON array of objects with keys: id, is_relevant, pickup_type, evi
         info = by_id.get(i)
         if not info or not info.get("is_relevant", False):
             continue
+        c["Language"] = info.get("language", "")
         c["Pickup Type"] = info.get("pickup_type", "")
         c["Evidence"] = info.get("evidence", "")
         verified.append(c)
@@ -417,6 +421,7 @@ def search_query(query: str, title: str, release_date, api_key: str, seen: set):
             "Result Title": r.get("title") or "",
             "Snippet": r.get("snippet") or "",
             "Result Published Date": result_date.isoformat() if result_date else displayed_date,
+            "Language": "",
             "Pickup Type": "",
             "URL": url,
             "Evidence": "",
@@ -430,7 +435,7 @@ def main():
     st.set_page_config(page_title=app_name, layout="wide")
     st.title(app_name)
     st.markdown(
-        "- **Recommended:** Upload **3–5** press releases per run.\n"
+        "- **Recommended:** Upload 3–5 press releases per run.\n"
         "- **CSV format:** To avoid unnecessary noise, include only 3 columns: `Title`, `Published Date`, `PR URL`."
     )
 
@@ -693,8 +698,8 @@ def main():
     df = pd.DataFrame(rows)
     display_cols = [
         "Original Title", "Original Published Date", "Media Outlet",
-        "Result Title", "Result Published Date", "Pickup Type",
-        "URL", "Evidence",
+        "Result Title", "Result Published Date", "Language",
+        "Pickup Type", "URL", "Evidence",
     ]
     clean_df = df[[c for c in display_cols if c in df.columns]]
 
