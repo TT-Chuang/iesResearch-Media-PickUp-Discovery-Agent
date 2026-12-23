@@ -1,0 +1,5 @@
+streamlit
+pandas
+requests
+google-search-results
+anthropic
